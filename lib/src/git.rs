@@ -1439,10 +1439,17 @@ pub fn export_some_refs(
 
     let git_repo = get_git_repo(mut_repo.store())?;
 
-    check_and_detach_head(&git_repo)?;
-    for worktree in git_repo.worktrees()? {
-        if let Ok(worktree_repo) = worktree.into_repo_with_possibly_inaccessible_worktree() {
-            check_and_detach_head(&worktree_repo)?;
+    // A HEAD needs detaching only when the ref it points to changes, so skip
+    // opening every worktree when nothing changes.
+    let changes_refs = [&bookmarks, &tags]
+        .iter()
+        .any(|refs| !refs.to_update.is_empty() || !refs.to_delete.is_empty());
+    if changes_refs {
+        check_and_detach_head(&git_repo)?;
+        for worktree in git_repo.worktrees()? {
+            if let Ok(worktree_repo) = worktree.into_repo_with_possibly_inaccessible_worktree() {
+                check_and_detach_head(&worktree_repo)?;
+            }
         }
     }
 

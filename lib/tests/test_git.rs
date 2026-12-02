@@ -2933,6 +2933,34 @@ fn test_export_refs_worktree_no_detach() -> TestResult {
 }
 
 #[test]
+fn test_export_refs_unchanged_skips_worktrees() -> TestResult {
+    // An export that changes no ref has no HEAD to detach, so it doesn't read
+    // the worktrees. A worktree whose HEAD can't be read doesn't fail it.
+    let test_workspace = TestWorkspace::init_colocated_git();
+    let repo = &test_workspace.repo;
+    let git_repo = get_git_repo(repo);
+    let import_options = default_import_options();
+    empty_git_commit(&git_repo, "refs/heads/main", &[]);
+    testutils::git::set_symbolic_reference(&git_repo, "HEAD", "refs/heads/main");
+
+    let worktree_dir = test_workspace.env.root().join("git-wt");
+    let git_workdir = git_repo.workdir().expect("git repo must have workdir");
+    testutils::git::add_worktree(git_workdir, &worktree_dir, Some("HEAD"));
+    let git_repo_wt = testutils::git::open(&worktree_dir);
+    std::fs::write(git_repo_wt.git_dir().join("HEAD"), "ref: refs/heads/..\n")?;
+
+    let mut tx = repo.start_transaction();
+    let mut_repo = tx.repo_mut();
+    import_head(mut_repo, &test_workspace.workspace)?;
+    git::import_refs(mut_repo, &import_options).block_on()?;
+    mut_repo.rebase_descendants().block_on()?;
+    let stats = git::export_refs(mut_repo)?;
+    assert!(stats.failed_bookmarks.is_empty());
+    assert!(stats.failed_tags.is_empty());
+    Ok(())
+}
+
+#[test]
 fn test_export_refs_current_tag_changed() -> TestResult {
     // If we update a tag that is checked out in the git repo, HEAD gets
     // detached
